@@ -1,70 +1,60 @@
 #include <Arduino.h>
 
-// Pinos
-#define ANALOG_INPUT_PIN 34   // Pino de entrada analógica
-#define DAC_OUTPUT_PIN 25     // Pino de saída DAC0
-#define LED_PWM_PIN 19        // Pino de controle do LED via PWM
+#define ANALOG_PIN 34
+#define LED_PIN 19
 
-// Variáveis
-int pwmValue = 0;
+int adcValue = 0;
 SemaphoreHandle_t xMutex;
 
-void TaskReadAnalog(void *pvParameters) {
+void TaskReadADC(void *pvParameters) {
   while (true) {
-    int analogVal = analogRead(ANALOG_INPUT_PIN);  // Leitura do pino analógico
-    int dacValue = map(analogVal, 0, 4095, 0, 255);  // Mapeamento para o valor de 0 a 255
+    int value = analogRead(ANALOG_PIN);
 
-    // Atualiza o valor do PWM
     xSemaphoreTake(xMutex, portMAX_DELAY);
-    pwmValue = dacValue;
+    adcValue = value;
     xSemaphoreGive(xMutex);
 
-    // Envia o valor para o DAC
-    dacWrite(DAC_OUTPUT_PIN, dacValue);
-
-    // Imprime os valores na serial
-    Serial.print("Valor Analógico: ");
-    Serial.print(analogVal);
-    Serial.print(" | Valor DAC: ");
-    Serial.print(dacValue);
-    Serial.print(" | Valor PWM: ");
-    Serial.println(pwmValue);
-
-    vTaskDelay(pdMS_TO_TICKS(100));  // Delay de leitura
+    vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
 
-void TaskControlLED(void *pvParameters) {
-  while (true) {
-    int localPWM = 0;
+void TaskBlinkLED(void *pvParameters) {
+  pinMode(LED_PIN, OUTPUT);
 
-    // Protege o valor de pwmValue
+  while (true) {
+    digitalWrite(LED_PIN, HIGH);
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    digitalWrite(LED_PIN, LOW);
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
+
+void TaskPrintSerial(void *pvParameters) {
+  while (true) {
+    int localADC;
+
     xSemaphoreTake(xMutex, portMAX_DELAY);
-    localPWM = pwmValue;
+    localADC = adcValue;
     xSemaphoreGive(xMutex);
 
-    // Atualiza o valor do PWM no LED
-    analogWrite(LED_PWM_PIN, localPWM);
+    Serial.print("ADC: ");
+    Serial.println(localADC);
 
-    vTaskDelay(pdMS_TO_TICKS(50));  // Delay para o controle do LED
+    vTaskDelay(pdMS_TO_TICKS(300));
   }
 }
 
 void setup() {
   Serial.begin(115200);
 
-  // Inicializa os pinos
-  pinMode(LED_PWM_PIN, OUTPUT);
-  pinMode(DAC_OUTPUT_PIN, OUTPUT);
-
-  // Criação do mutex
   xMutex = xSemaphoreCreateMutex();
 
-  // Criação das tarefas FreeRTOS
-  xTaskCreatePinnedToCore(TaskReadAnalog, "Leitura ADC", 2048, NULL, 1, NULL, 1);
-  xTaskCreatePinnedToCore(TaskControlLED, "Controle LED", 2048, NULL, 1, NULL, 1);
+  xTaskCreatePinnedToCore(TaskReadADC, "ReadADC", 2048, NULL, 1, NULL, 1);
+  xTaskCreatePinnedToCore(TaskBlinkLED, "BlinkLED", 2048, NULL, 1, NULL, 1);
+  xTaskCreatePinnedToCore(TaskPrintSerial, "PrintSerial", 2048, NULL, 1, NULL, 1);
 }
 
 void loop() {
-  // O loop permanece vazio, pois a lógica é gerida pelas tarefas
+  // Tudo é feito nas tarefas!
 }
